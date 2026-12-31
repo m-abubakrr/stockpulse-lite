@@ -10,7 +10,7 @@ import {
   Tooltip, XAxis, YAxis, BarChart, Bar,
 } from "recharts";
 
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const API_URL = (import.meta.env.VITE_API_URL || "https://stockpulse-lite-dash.onrender.com").replace(/\/$/, "");
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "explore", label: "Explore Data & Products", icon: Compass },
