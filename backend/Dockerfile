@@ -7,7 +7,6 @@ COPY backend/main.py /app/backend/main.py
 COPY backend/rag.py /app/backend/rag.py
 COPY backend/data/ /app/backend/data/
 COPY backend/models/ /app/backend/models/
-COPY backend/faiss_index/ /app/backend/faiss_index/
 COPY knowledge_base /app/knowledge_base
 WORKDIR /app/backend
 ENV PYTHONPATH=/app/backend
