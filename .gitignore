@@ -1,0 +1,13 @@
+/data/
+# Keep the compact deployment data in the nested backend directory tracked.
+!backend/data/
+!backend/data/**
+.env
+venv/
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+backend/faiss_index/*
+!backend/faiss_index/.gitkeep
+frontend/dist/

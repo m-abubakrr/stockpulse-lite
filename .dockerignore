@@ -1,0 +1,12 @@
+.git
+.env
+venv
+.venv
+frontend/node_modules
+frontend/dist
+**/__pycache__
+*.py[cod]
+data/online_retail_II.csv
+data/cleaned_retail.csv
+notebooks/charts
+notebooks/*.ipynb

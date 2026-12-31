@@ -1,0 +1,26 @@
+{
+  "target": "monthly product revenue",
+  "features": [
+    "prev_month_revenue",
+    "prev_2_month_revenue",
+    "prev_month_quantity",
+    "month_number"
+  ],
+  "split": "chronological 80% earlier months / 20% latest months",
+  "train_month_start": "2010-02-01",
+  "train_month_end": "2011-07-01",
+  "test_month_start": "2011-08-01",
+  "test_month_end": "2011-12-01",
+  "train_rows": 71140,
+  "test_rows": 23463,
+  "baseline": {
+    "mae": 138.2045235050931,
+    "rmse": 608.7620674636903,
+    "r2": 0.39636919219492595
+  },
+  "linear_regression": {
+    "mae": 153.56079028229155,
+    "rmse": 540.6026449339196,
+    "r2": 0.5239719298320993
+  }
+}
