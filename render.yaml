@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: stockpulse-lite-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    plan: free
+    envVars:
+      - key: FRONTEND_URL
+        value: https://stockpulse-lite-dash.onrender.com

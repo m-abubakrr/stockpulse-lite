@@ -387,7 +387,11 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
         phrase in q for phrase in ("what is", "what are", "define", "definition", "meaning", "how to")
     )
     asks_about_method = any(
-        phrase in q for phrase in ("in the dataset", "in this data", "in our data", "for this period")
+        phrase in q
+        for phrase in (
+            "in the dataset", "in this data", "in our data", "for this period",
+            "by country", "per country",
+        )
     )
     asks_for_guidance = any(
         phrase in q for phrase in ("how should", "how can", "how do i", "what should", "best way to")
@@ -399,6 +403,14 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
         asks_for_definition or (asks_for_guidance and asks_about_inventory)
     ):
         return None
+    asks_about_countries = "country" in q or "countries" in q
+    asks_about_months = any(term in q for term in ("monthly", "trend", "over time"))
+    if asks_about_countries and asks_about_months:
+        return None
+    if asks_about_countries and any(
+        term in q for term in ("product", "products", "item", "items")
+    ):
+        return None
     products = product_table(frame)
 
     if any(term in q for term in ("how many rows", "number of rows", "how many transactions", "how many records", "line items")):
@@ -406,13 +418,19 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
             "answer": f"The cleaned dataset selection contains {len(frame):,} retained sales-line records.",
             "sources": [],
         }
-    if any(term in q for term in ("units sold", "how many units", "quantity sold", "total units")):
+    if not asks_about_countries and any(
+        term in q
+        for term in ("units sold", "how many units", "quantity sold", "total units")
+    ):
         positive_quantity = frame["Quantity"].clip(lower=0).sum()
         return {
             "answer": f"{int(positive_quantity):,} positive units were sold in the retained rows of the selected dataset.",
             "sources": [],
         }
-    if any(term in q for term in ("active customer", "active customers", "customer count", "how many customers")):
+    if not asks_about_countries and any(
+        term in q
+        for term in ("active customer", "active customers", "customer count", "how many customers")
+    ):
         identified = int(frame["Customer ID"].nunique())
         return {
             "answer": f"There are {identified:,} distinct identified customers in the selected dataset. Sales rows with a missing Customer ID are excluded.",
@@ -428,14 +446,6 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
         )
         return {
             "answer": "Top products by quantity sold in the selected dataset: " + summary,
-            "sources": [],
-        }
-    if "country" in q or "countries" in q:
-        ranked = frame.groupby("Country", observed=True)["Revenue"].sum().sort_values(ascending=False).head(5)
-        if ranked.empty:
-            return {"answer": "No country sales match the selected dataset.", "sources": []}
-        return {
-            "answer": "Countries by revenue: " + "; ".join(f"{name}: {value:,.2f}" for name, value in ranked.items()),
             "sources": [],
         }
     if any(term in q for term in (
@@ -456,6 +466,59 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
         )
         return {
             "answer": "Lowest-revenue products in the selected dataset: " + summary + ". Low sales do not establish stock-on-hand or inventory turnover.",
+            "sources": [],
+        }
+    if asks_about_countries:
+        grouped = frame.groupby("Country", observed=True)
+        if any(term in q for term in ("repeat", "returning customer")):
+            identified = frame.dropna(subset=["Customer ID"])
+            customer_orders = identified.groupby(
+                ["Country", "Customer ID"], observed=True
+            )["Invoice"].nunique()
+            repeat_counts = customer_orders.gt(1).groupby(level="Country").sum()
+            customer_counts = customer_orders.groupby(level="Country").size()
+            if any(term in q for term in ("rate", "percentage", "percent")):
+                ranked = (
+                    (repeat_counts / customer_counts)
+                    .sort_values(ascending=False)
+                    .head(5)
+                )
+                metric = "repeat purchase rate"
+                summaries = (
+                    f"{name}: {value:.1%}" for name, value in ranked.items()
+                )
+            else:
+                ranked = repeat_counts.nlargest(5)
+                metric = "repeat customers"
+                summaries = (
+                    f"{name}: {int(value):,}" for name, value in ranked.items()
+                )
+            return {
+                "answer": f"{metric.title()} by country (identified customers only): "
+                + "; ".join(summaries),
+                "sources": [],
+            }
+        if any(term in q for term in ("customer", "customers")):
+            ranked = grouped["Customer ID"].nunique().nlargest(5)
+            metric = "identified customers"
+        elif any(term in q for term in ("order", "orders", "invoice", "invoices")):
+            ranked = grouped["Invoice"].nunique().nlargest(5)
+            metric = "orders"
+        elif any(term in q for term in ("unit", "units", "quantity", "quantities")):
+            ranked = grouped["Quantity"].sum().nlargest(5)
+            metric = "units sold"
+        elif any(term in q for term in ("revenue", "sales", "money")):
+            ranked = grouped["Revenue"].sum().nlargest(5)
+            metric = "revenue"
+        else:
+            return None
+        if metric == "revenue":
+            summaries = (f"{name}: {value:,.2f}" for name, value in ranked.items())
+        else:
+            summaries = (f"{name}: {int(value):,}" for name, value in ranked.items())
+        return {
+            "answer": f"Countries by {metric}: "
+            + "; ".join(summaries),
             "sources": [],
         }
     if any(term in q for term in ("repeat", "returning customer", "one-time", "one time")):
