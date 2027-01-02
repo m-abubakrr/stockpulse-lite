@@ -4,16 +4,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#17251f",
-        forest: "#184f3c",
-        mint: "#d9f4e4",
-        canvas: "#f6f7f3",
+        canvas: "#06080c",
+        sidebar: "#0a0d14",
+        panel: "#0e121a",
+        ice: "#38bdf8",
+        sapphire: "#60a5fa",
+        silver: "#94a3b8",
       },
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["system-ui", "-apple-system", "SF Pro Display", "Inter", "sans-serif"],
+      },
+      borderRadius: {
+        card: "20px",
       },
       boxShadow: {
-        soft: "0 10px 32px rgba(27, 49, 39, 0.06)",
+        soft: "0 12px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255,255,255,0.05)",
       },
     },
   },

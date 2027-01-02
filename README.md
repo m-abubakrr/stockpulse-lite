@@ -18,7 +18,7 @@ StockPulse Lite is a small-business sales intelligence dashboard built around th
 - `backend/prepare_data.py`: converts the cleaned CSV to category-encoded, Zstandard-compressed Parquet for low-memory API loading.
 - `backend/data/cleaned_retail.parquet`: deployable dataset artifact; kept in Git and loaded directly by FastAPI.
 - `backend/main.py`: FastAPI analytics, prediction, and chat endpoints; it keeps Parquet dictionary columns Arrow-backed and caps simultaneous data-heavy requests at two to bound RAM.
-- `backend/rag.py`: local LangChain-compatible embeddings and FAISS document retrieval; knowledge answers quote retrieved source excerpts rather than inventing unsupported facts.
+- `backend/rag.py`: local LangChain-compatible embeddings and FAISS document retrieval; knowledge answers quote retrieved source excerpts rather than inventing unsupported facts. This is extractive retrieval, not a generative LLM: it has no chat prompt to tune and is not trained when the retrieval behavior changes.
 - `knowledge_base/`: data dictionary, KPI definitions, inventory guidance, and pricing guidance.
 - `frontend/`: React/Vite dashboard with Recharts and Tailwind.
 
