@@ -148,8 +148,29 @@ def _filter_args(
 def product_table(frame: pd.DataFrame) -> pd.DataFrame:
     if frame.empty:
         return pd.DataFrame(columns=["StockCode", "Description", "Revenue", "Quantity", "Orders"])
+
+    codes = frame["StockCode"].astype("string").str.strip().str.upper()
+    descriptions = frame["Description"].astype("string").str.strip()
+    excluded_codes = {
+        "M", "DOT", "POSTAGE", "AMAZONFEE", "BANK CHARGES",
+        "CRUK", "D", "ADJUST", "ADJUST2", "S",
+    }
+    excluded_descriptions = (
+        descriptions.str.contains(
+            r"\b(?:manual|postage|amazon fee|bank charge|adjustment|carriage)\b",
+            case=False,
+            regex=True,
+            na=False,
+        )
+    )
+    merchandise = frame.loc[
+        ~codes.isin(excluded_codes) & ~excluded_descriptions
+    ]
+    if merchandise.empty:
+        return pd.DataFrame(columns=["StockCode", "Description", "Revenue", "Quantity", "Orders"])
+
     return (
-        frame.groupby("StockCode", as_index=False, dropna=False, observed=True)
+        merchandise.groupby("StockCode", as_index=False, dropna=False, observed=True)
         .agg(
             Description=("Description", "first"),
             Revenue=("Revenue", "sum"),
@@ -373,7 +394,10 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
     ):
         return None
     products = product_table(frame)
-    if any(term in q for term in ("top product", "most revenue", "most money", "highest revenue", "best-selling", "best selling")):
+    if any(term in q for term in (
+        "top product", "most revenue", "most money", "highest revenue",
+        "best-selling", "best selling", "revenue leader", "generated the most",
+    )) or ("product" in q and "revenue" in q):
         ranked = products.nlargest(5, "Revenue")
         summary = "; ".join(
             f"{row.Description} ({row.StockCode}): {row.Revenue:,.2f}"
