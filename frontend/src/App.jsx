@@ -6,7 +6,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
-  CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer,
+  Area, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis, BarChart, Bar,
 } from "recharts";
 
@@ -19,7 +19,7 @@ const NAV_ITEMS = [
   { id: "assistant", label: "AI Knowledge Assistant", icon: BrainCircuit },
   { id: "about", label: "About & Methodology", icon: BookOpen },
 ];
-const COLORS = ["#1d7652", "#85c89f", "#e7ae56", "#67849a", "#b8a8d1", "#e07d65"];
+const COLORS = ["#38bdf8", "#60a5fa", "#94a3b8", "#7dd3fc", "#64748b", "#cbd5e1"];
 
 function queryString(params = {}) {
   const search = new URLSearchParams();
@@ -71,11 +71,26 @@ function useFilters() {
   return { filters, setFilters, query: filteredQuery, countries, countriesLoading: countryResource.loading };
 }
 
-const fmtCurrency = (value) => new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 0,
+const fmtCurrency = (value, fractionDigits = 0) => new Intl.NumberFormat("en-GB", {
+  style: "currency",
+  currency: "GBP",
+  minimumFractionDigits: fractionDigits,
+  maximumFractionDigits: fractionDigits,
 }).format(Number(value || 0));
 const fmtNumber = (value) => new Intl.NumberFormat().format(Number(value || 0));
 const fmtPercent = (value) => `${(Number(value || 0) * 100).toFixed(1)}%`;
+const localDateString = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const sparklinePath = (values) => {
+  const series = values.map(Number).filter(Number.isFinite);
+  if (!series.length) return "M0 24 L96 24";
+  const min = Math.min(...series);
+  const range = Math.max(...series) - min || 1;
+  return series.map((value, index) => {
+    const x = series.length === 1 ? 48 : (index / (series.length - 1)) * 96;
+    const y = 26 - ((value - min) / range) * 21;
+    return `${index ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }).join(" ");
+};
 
 function ErrorState({ message, onRetry }) {
   return (
@@ -103,12 +118,20 @@ function Panel({ title, subtitle, action, children, className = "" }) {
   );
 }
 
-function MetricCard({ title, value, caption, icon: Icon, tone = "green" }) {
+function MetricCard({ title, value, caption, badge, sparkline }) {
   return (
     <div className="metric-card">
-      <div className="metric-top"><span>{title}</span><span className={`metric-icon ${tone}`}><Icon size={17} /></span></div>
+      <div className="metric-top"><span>{title}</span><span className="metric-badge">{badge}</span></div>
       <strong className="metric-value">{value}</strong>
       <span className="metric-caption">{caption}</span>
+      <svg className="metric-sparkline" viewBox="0 0 96 30" aria-hidden="true">
+        <defs><linearGradient id={`spark-${title.replace(/\W/g, "")}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#38bdf8" stopOpacity=".22" />
+          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+        </linearGradient></defs>
+        <path d={`${sparkline} L96 30 L0 30 Z`} fill={`url(#spark-${title.replace(/\W/g, "")})`} />
+        <path d={sparkline} fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
     </div>
   );
 }
@@ -120,74 +143,125 @@ function PageTitle({ eyebrow, title, description, right }) {
   </div>;
 }
 
-function FilterBar({ filters, setFilters, countries, countriesLoading }) {
+function FilterBar({ filters, setFilters, countries, countriesLoading, onExport, exportLoading, exportError, showExport }) {
+  const setRange = (preset) => {
+    if (preset === "all") {
+      setFilters((current) => ({ ...current, start_date: "", end_date: "" }));
+      return;
+    }
+    const today = new Date();
+    const end = localDateString(today);
+    const start = preset === "ytd"
+      ? `${today.getFullYear()}-01-01`
+      : localDateString(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89));
+    setFilters((current) => ({ ...current, start_date: start, end_date: end }));
+  };
+  const today = new Date();
+  const preset = !filters.start_date && !filters.end_date ? "all"
+    : filters.start_date === `${today.getFullYear()}-01-01` && filters.end_date === localDateString(today) ? "ytd"
+      : filters.start_date === localDateString(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89)) && filters.end_date === localDateString(today) ? "90d"
+        : "";
   return (
+    <>
     <div className="filter-bar">
-      <div className="filter-label"><span className="filter-dot" /> Data filters</div>
-      <label className="filter-field"><span>From</span><input aria-label="Start date" type="date" value={filters.start_date} onChange={(e) => setFilters((f) => ({ ...f, start_date: e.target.value }))} /></label>
-      <label className="filter-field"><span>To</span><input aria-label="End date" type="date" value={filters.end_date} onChange={(e) => setFilters((f) => ({ ...f, end_date: e.target.value }))} /></label>
-      <label className="filter-field country-field"><span>Country</span><span className="select-wrap"><select value={filters.country} onChange={(e) => setFilters((f) => ({ ...f, country: e.target.value }))} aria-label="Country filter">
+      <div className="segmented-control date-presets" aria-label="Date range">
+        <button className={preset === "90d" ? "selected" : ""} onClick={() => setRange("90d")} aria-pressed={preset === "90d"}>Last 90d</button>
+        <button className={preset === "ytd" ? "selected" : ""} onClick={() => setRange("ytd")} aria-pressed={preset === "ytd"}>YTD</button>
+        <button className={preset === "all" ? "selected" : ""} onClick={() => setRange("all")} aria-pressed={preset === "all"}>All</button>
+      </div>
+      <label className="filter-field custom-date"><span>From</span><input aria-label="Start date" type="date" value={filters.start_date} onChange={(e) => setFilters((f) => ({ ...f, start_date: e.target.value }))} /></label>
+      <label className="filter-field custom-date"><span>To</span><input aria-label="End date" type="date" value={filters.end_date} onChange={(e) => setFilters((f) => ({ ...f, end_date: e.target.value }))} /></label>
+      <label className="filter-field country-field"><span className="country-label">Country</span><span className="select-wrap"><select value={filters.country} onChange={(e) => setFilters((f) => ({ ...f, country: e.target.value }))} aria-label="Country filter">
         <option value="">All countries</option>
         {countries.map((country) => <option key={country.Country} value={country.Country}>{country.Country}</option>)}
       </select><ChevronDown size={14} /></span></label>
-      <button className="filter-reset" onClick={() => setFilters({ start_date: "", end_date: "", country: "" })}>Reset</button>
       {countriesLoading && <span className="filter-refresh"><LoaderCircle size={13} className="spin" /></span>}
+      {showExport && <button className="button button-outline export-button" onClick={onExport} disabled={exportLoading}>{exportLoading ? <LoaderCircle size={15} className="spin" /> : <ArrowDownToLine size={15} />}{exportLoading ? "Preparing…" : "Export CSV"}</button>}
     </div>
+    {showExport && exportError && <div className="filter-export-error"><ErrorState message={`Could not export products: ${exportError}`} /></div>}
+    </>
   );
 }
 
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
-  return <div className="chart-tooltip"><strong>{label}</strong>{payload.map((item) => <div key={item.dataKey} className="tooltip-line"><i style={{ background: item.color }} />{item.name}: <b>{item.dataKey === "orders" ? fmtNumber(item.value) : fmtCurrency(item.value)}</b></div>)}</div>;
+  const title = /^\d{4}-\d{2}$/.test(label)
+    ? new Date(`${label}-01T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })
+    : label;
+  const items = payload.filter((item, index) => payload.findIndex((entry) => entry.dataKey === item.dataKey) === index);
+  return <div className="chart-tooltip"><strong>{title}</strong>{items.map((item) => <div key={item.dataKey} className="tooltip-line"><i style={{ background: item.color }} />{item.name}: <b>{item.dataKey === "orders" ? fmtNumber(item.value) : fmtCurrency(item.value)}</b></div>)}</div>;
 }
 
 function RevenueChart({ trends, loading, error }) {
+  const [showRevenue, setShowRevenue] = useState(true);
+  const [showOrders, setShowOrders] = useState(true);
   if (loading) return <Loading />;
   if (error) return <ErrorState message={error} />;
   if (!trends.length) return <div className="empty-state">No monthly sales found for these filters.</div>;
-  return <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%">
+  return <><div className="chart-controls">
+    <div className="segmented-control">
+      <button className={showRevenue ? "selected" : ""} onClick={() => setShowRevenue((value) => !value)} aria-pressed={showRevenue}>Revenue (£)</button>
+      <button className={showOrders ? "selected" : ""} onClick={() => setShowOrders((value) => !value)} aria-pressed={showOrders}>Orders</button>
+    </div>
+    <div className="segmented-control">
+      <button className="selected" aria-pressed="true">Monthly</button>
+      <button disabled title="Daily trends are not available from the current API">Daily</button>
+    </div>
+  </div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%">
     <LineChart data={trends} margin={{ top: 8, right: 12, left: -12, bottom: 2 }}>
-      <CartesianGrid stroke="#edf0eb" vertical={false} />
-      <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 11 }} />
-      <YAxis tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 11 }} tickFormatter={(value) => value >= 1000000 ? `${(value / 1000000).toFixed(1)}m` : value >= 1000 ? `${Math.round(value / 1000)}k` : value} />
-      <Tooltip content={<ChartTooltip />} />
-      <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingTop: 10 }} />
-      <Line type="monotone" dataKey="revenue" name="Revenue" stroke="#1d7652" strokeWidth={2.5} dot={{ r: 3, fill: "#1d7652" }} activeDot={{ r: 6 }} />
-      <Line type="monotone" dataKey="orders" name="Orders" yAxisId="orders" stroke="#e7ae56" strokeWidth={2} dot={false} />
-      <YAxis yAxisId="orders" orientation="right" tickLine={false} axisLine={false} width={34} tick={{ fill: "#829087", fontSize: 10 }} />
+      <defs><linearGradient id="revenueGradient" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#38bdf8" stopOpacity=".16" /><stop offset="100%" stopColor="#38bdf8" stopOpacity="0" /></linearGradient></defs>
+      <CartesianGrid stroke="rgba(255,255,255,.04)" strokeDasharray="3 5" vertical={false} />
+      <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 11 }} />
+      <YAxis yAxisId="revenue" tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 11 }} tickFormatter={(value) => value >= 1000000 ? `${(value / 1000000).toFixed(1)}m` : value >= 1000 ? `${Math.round(value / 1000)}k` : value} hide={!showRevenue} />
+      <Tooltip content={<ChartTooltip />} cursor={{ stroke: "rgba(255,255,255,.18)", strokeDasharray: "3 4" }} />
+      {showRevenue && <Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="none" fill="url(#revenueGradient)" />}
+      {showRevenue && <Line yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="#38bdf8" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: "#38bdf8", stroke: "#06080c", strokeWidth: 2 }} />}
+      {showOrders && <Line yAxisId="orders" type="monotone" dataKey="orders" name="Orders" stroke="#94a3b8" strokeWidth={1.5} dot={false} activeDot={{ r: 3, fill: "#94a3b8", stroke: "#06080c", strokeWidth: 2 }} />}
+      <YAxis yAxisId="orders" orientation="right" tickLine={false} axisLine={false} width={34} tick={{ fill: "#94a3b8", fontSize: 10 }} hide={!showOrders} />
     </LineChart>
-  </ResponsiveContainer></div>;
+  </ResponsiveContainer></div></>;
 }
 
-function Overview({ query }) {
+function Overview({ query, setFilters, onAskAI }) {
   const suffix = query ? `?${query}` : "";
   const kpis = useResource(`/api/kpis${suffix}`);
   const trends = useResource(`/api/trends${suffix}`);
   const countryData = useResource(`/api/countries${suffix}`);
   const products = useResource(`/api/products?${query ? `${query}&` : ""}limit=6&sort_by=Revenue&order=desc`);
   const reload = () => window.dispatchEvent(new Event("stockpulse-refresh"));
+  const monthlyTrends = trends.data?.trends || [];
   const metrics = [
-    { title: "Total revenue", value: fmtCurrency(kpis.data?.total_revenue), caption: "Recorded sales in selected period", icon: Activity },
-    { title: "Orders", value: fmtNumber(kpis.data?.total_orders), caption: "Distinct invoices", icon: Boxes, tone: "amber" },
-    { title: "Units sold", value: fmtNumber(kpis.data?.units_sold), caption: "Total quantity purchased", icon: Database, tone: "blue" },
-    { title: "Average order value", value: fmtCurrency(kpis.data?.aov), caption: `${fmtNumber(kpis.data?.active_customers)} active customers`, icon: TrendingUp, tone: "purple" },
+    { title: "Total revenue", value: fmtCurrency(kpis.data?.total_revenue), caption: "Recorded sales in selected period", badge: "Revenue", sparkline: sparklinePath(monthlyTrends.map((item) => item.revenue)) },
+    { title: "Orders", value: fmtNumber(kpis.data?.total_orders), caption: "Distinct invoices", badge: "Invoices", sparkline: sparklinePath(monthlyTrends.map((item) => item.orders)) },
+    { title: "Units sold", value: fmtNumber(kpis.data?.units_sold), caption: "Total quantity purchased", badge: "Units", sparkline: sparklinePath(monthlyTrends.map((item) => item.units_sold)) },
+    { title: "Average order value", value: fmtCurrency(kpis.data?.aov, 2), caption: `${fmtNumber(kpis.data?.active_customers)} active customers`, badge: "Per order", sparkline: sparklinePath(monthlyTrends.map((item) => item.orders ? item.revenue / item.orders : 0)) },
   ];
+  const [marketMetric, setMarketMetric] = useState("revenue");
+  const marketCountries = [...(countryData.data?.countries || [])].sort((a, b) => b[marketMetric] - a[marketMetric]).slice(0, 5);
+  const marketTotal = (countryData.data?.countries || []).reduce((sum, item) => sum + Number(item[marketMetric] || 0), 0) || 1;
+  const leadingCountry = marketCountries[0];
+  const peakMonth = (trends.data?.trends || []).reduce((best, item) => !best || item.revenue > best.revenue ? item : best, null);
   return <>
-    <PageTitle eyebrow="YOUR BUSINESS, IN FOCUS" title="Overview" description="A clear pulse on retail performance, grounded in your sales data." right={<span className="live-tag"><span /> LIVE DATA</span>} />
+    <PageTitle eyebrow="YOUR BUSINESS, IN FOCUS" title="Overview" description="A clear pulse on retail performance, grounded in your sales data." />
     {kpis.error ? <ErrorState message={kpis.error} onRetry={reload} /> : kpis.loading ? <div className="metric-grid">{metrics.map((m) => <div className="metric-card metric-loading" key={m.title}><Loading label="Loading metric…" /></div>)}</div> :
       <div className="metric-grid">{metrics.map((metric) => <MetricCard key={metric.title} {...metric} />)}</div>}
     <div className="dashboard-grid overview-grid">
       <Panel title="Revenue & order trends" subtitle="Monthly performance across your selected date range" className="trend-panel">
         <RevenueChart trends={trends.data?.trends || []} loading={trends.loading} error={trends.error} />
       </Panel>
-      <Panel title="Top markets" subtitle="Revenue by country" className="market-panel">
+      <Panel title="Top markets" subtitle={marketMetric === "revenue" ? "Revenue by country" : "Orders by country"} className="market-panel" action={<div className="segmented-control compact-segment"><button className={marketMetric === "revenue" ? "selected" : ""} onClick={() => setMarketMetric("revenue")}>By Revenue</button><button className={marketMetric === "orders" ? "selected" : ""} onClick={() => setMarketMetric("orders")}>By Orders</button></div>}>
         {countryData.loading ? <Loading /> : countryData.error ? <ErrorState message={countryData.error} /> :
-          <div className="rank-list">{(countryData.data?.countries || []).slice(0, 5).map((country, index) => {
-            const max = countryData.data?.countries?.[0]?.revenue || 1;
-            return <div className="rank-row" key={country.Country}><span className="rank-index">{String(index + 1).padStart(2, "0")}</span><div className="rank-main"><div className="rank-label"><strong>{country.Country}</strong><span>{fmtCurrency(country.revenue)}</span></div><div className="rank-track"><i style={{ width: `${Math.max(3, (country.revenue / max) * 100)}%` }} /></div></div></div>;
-          })}{!countryData.data?.countries?.length && <div className="empty-state">No country sales in this period.</div>}</div>}
+          <div className="rank-list">{marketCountries.map((country, index) => {
+            const amount = Number(country[marketMetric] || 0);
+            const share = amount / marketTotal;
+            return <button className="rank-row" key={country.Country} onClick={() => setFilters((current) => ({ ...current, country: country.Country }))} aria-label={`Filter by ${country.Country}`}>
+              <span className="rank-index">{String(index + 1).padStart(2, "0")}</span>
+              <span className="rank-main"><span className="rank-label"><strong>{country.Country}</strong><span>{marketMetric === "revenue" ? fmtCurrency(amount) : fmtNumber(amount)}</span><em>{fmtPercent(share)}</em></span><span className="rank-track"><i style={{ width: `${Math.max(3, share * 100)}%` }} /></span></span>
+            </button>;
+          })}{!marketCountries.length && <div className="empty-state">No country sales in this period.</div>}</div>}
       </Panel>
     </div>
+    <div className="insight-assistant-bar"><span className="insight-spark"><Sparkles size={17} /></span><p>{leadingCountry ? <><strong>{leadingCountry.Country}</strong> is the leading market{marketMetric === "revenue" ? ` with ${fmtCurrency(leadingCountry.revenue)} in revenue` : ` with ${fmtNumber(leadingCountry.orders)} orders`}{peakMonth ? `; ${peakMonth.month} was the strongest month.` : "."}</> : "Explore your retail performance and ask questions about the data."}</p><button onClick={onAskAI}>Ask AI Assistant <span>→</span></button></div>
     <Panel title="Products leading the way" subtitle="Highest revenue products in the selected data" action={<span className="subtle-link">Explore all products <span>↗</span></span>}>
       <ProductTable products={products.data?.products || []} loading={products.loading} error={products.error} compact />
     </Panel>
@@ -204,13 +278,14 @@ function ProductTable({ products, loading, error, compact = false, onSort, sortB
   </table></div>;
 }
 
-function Explore({ query }) {
-  const [search, setSearch] = useState("");
+function Explore({ query, initialSearch = "" }) {
+  const [search, setSearch] = useState(initialSearch);
   const [sortBy, setSortBy] = useState("Revenue");
   const [order, setOrder] = useState("desc");
   const [offset, setOffset] = useState(0);
   const [exportLoading, setExportLoading] = useState(false);
   const [exportError, setExportError] = useState("");
+  useEffect(() => { if (initialSearch) setSearch(initialSearch); }, [initialSearch]);
   const limit = 12;
   const params = queryString({ ...Object.fromEntries(new URLSearchParams(query)), search, sort_by: sortBy, order, limit, offset });
   const resource = useResource(`/api/products?${params}`);
@@ -262,11 +337,11 @@ function ProductRevenueChart({ items }) {
   if (!chartItems.length) return <div className="empty-state">No product sales in this period.</div>;
   return <div className="chart-wrap medium-chart"><ResponsiveContainer width="100%" height="100%">
     <BarChart data={chartItems} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 4 }}>
-      <CartesianGrid stroke="#edf0eb" horizontal={false} />
-      <XAxis type="number" tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 10 }} tickFormatter={(value) => fmtNumber(value)} />
-      <YAxis type="category" dataKey="Description" width={142} tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 9 }} tickFormatter={(value) => value.length > 22 ? `${value.slice(0, 21)}…` : value} />
+      <CartesianGrid stroke="rgba(255,255,255,.04)" horizontal={false} />
+      <XAxis type="number" tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 10 }} tickFormatter={(value) => fmtNumber(value)} />
+      <YAxis type="category" dataKey="Description" width={142} tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 9 }} tickFormatter={(value) => value.length > 22 ? `${value.slice(0, 21)}…` : value} />
       <Tooltip content={<ChartTooltip />} />
-      <Bar dataKey="Revenue" name="Revenue" fill="#287c59" radius={[0, 4, 4, 0]} />
+      <Bar dataKey="Revenue" name="Revenue" fill="#38bdf8" radius={[0, 4, 4, 0]} />
     </BarChart>
   </ResponsiveContainer></div>;
 }
@@ -276,11 +351,11 @@ function CountryRevenueChart({ countries }) {
   if (!rows.length) return <div className="empty-state">No country sales in this period.</div>;
   return <div className="chart-wrap medium-chart"><ResponsiveContainer width="100%" height="100%">
     <BarChart data={rows} margin={{ top: 8, right: 12, left: -12, bottom: 34 }}>
-      <CartesianGrid stroke="#edf0eb" vertical={false} />
-      <XAxis dataKey="Country" angle={-25} textAnchor="end" interval={0} tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 9 }} />
-      <YAxis tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 10 }} tickFormatter={(value) => fmtNumber(value)} />
+      <CartesianGrid stroke="rgba(255,255,255,.04)" vertical={false} />
+      <XAxis dataKey="Country" angle={-25} textAnchor="end" interval={0} tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 9 }} />
+      <YAxis tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 10 }} tickFormatter={(value) => fmtNumber(value)} />
       <Tooltip content={<ChartTooltip />} />
-      <Bar dataKey="revenue" name="Revenue" fill="#67849a" radius={[4, 4, 0, 0]} />
+      <Bar dataKey="revenue" name="Revenue" fill="#60a5fa" radius={[4, 4, 0, 0]} />
     </BarChart>
   </ResponsiveContainer></div>;
 }
@@ -319,9 +394,9 @@ function Eda({ query }) {
       <Panel title="Market comparison" subtitle="Revenue and order volume by leading countries">
         {countries.loading ? <Loading /> : countries.error ? <ErrorState message={countries.error} /> : !scatterRows.length ? <div className="empty-state">No markets to compare.</div> :
           <div className="chart-wrap medium-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={scatterRows} margin={{ top: 8, right: 8, left: -12, bottom: 38 }}>
-            <CartesianGrid stroke="#edf0eb" vertical={false} /><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 10 }} />
-            <YAxis tickLine={false} axisLine={false} tick={{ fill: "#829087", fontSize: 10 }} tickFormatter={(v) => v >= 1000000 ? `${(v / 1000000).toFixed(1)}m` : `${Math.round(v / 1000)}k`} />
-            <Tooltip content={<ChartTooltip />} /><Bar dataKey="revenue" name="Revenue" fill="#287c59" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div>}
+            <CartesianGrid stroke="rgba(255,255,255,.04)" vertical={false} /><XAxis dataKey="name" angle={-30} textAnchor="end" interval={0} tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 10 }} />
+            <YAxis tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 10 }} tickFormatter={(v) => v >= 1000000 ? `${(v / 1000000).toFixed(1)}m` : `${Math.round(v / 1000)}k`} />
+            <Tooltip content={<ChartTooltip />} /><Bar dataKey="revenue" name="Revenue" fill="#38bdf8" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div>}
       </Panel>
       <Panel title="Revenue mix" subtitle="Share among the leading markets">
         {countries.loading ? <Loading /> : countries.error ? <ErrorState message={countries.error} /> : !scatterRows.length ? <div className="empty-state">No sales data to display.</div> :
@@ -388,11 +463,12 @@ function Predictions() {
   </>;
 }
 
-function Assistant() {
-  const [question, setQuestion] = useState("");
+function Assistant({ initialQuestion = "" }) {
+  const [question, setQuestion] = useState(initialQuestion);
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => { if (initialQuestion) setQuestion(initialQuestion); }, [initialQuestion]);
   const prompts = ["Which products generated the most revenue?", "How are monthly sales trending?", "What is the repeat purchase rate?"];
   const send = async (value = question) => {
     const text = value.trim();
@@ -448,6 +524,12 @@ function App() {
   const [page, setPage] = useState("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { filters, setFilters, query, countries, countriesLoading } = useFilters();
+  const [sidebarSearch, setSidebarSearch] = useState("");
+  const [workspaceSearch, setWorkspaceSearch] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [exportLoading, setExportLoading] = useState(false);
+  const [exportError, setExportError] = useState("");
   const active = NAV_ITEMS.find((item) => item.id === page);
   const [healthTick, setHealthTick] = useState(0);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -461,24 +543,52 @@ function App() {
     return () => window.removeEventListener("stockpulse-refresh", refresh);
   }, []);
   const choosePage = (nextPage) => { setPage(nextPage); setMobileNavOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const exportCsv = async () => {
+    setExportLoading(true);
+    setExportError("");
+    try {
+      const response = await request(`/api/products/export${query ? `?${query}` : ""}`);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "stockpulse_products.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error.message);
+    } finally {
+      setExportLoading(false);
+    }
+  };
+  const submitSidebarSearch = (event) => {
+    event.preventDefault();
+    setCatalogSearch(sidebarSearch.trim());
+    choosePage("explore");
+  };
+  const submitWorkspaceSearch = (event) => {
+    event.preventDefault();
+    setAssistantQuestion(workspaceSearch.trim());
+    choosePage("assistant");
+  };
   const filterPages = ["overview", "explore", "eda"];
   return <div className="app-shell">
     {mobileNavOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
     <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
       <div className="brand"><div className="brand-icon"><Activity size={21} strokeWidth={2.5} /></div><div><strong>stockpulse<span>lite</span></strong><small>RETAIL INTELLIGENCE</small></div></div>
+      <form className="sidebar-search" onSubmit={submitSidebarSearch}><Search size={15} /><input value={sidebarSearch} onChange={(event) => setSidebarSearch(event.target.value)} placeholder="Search workspace…" aria-label="Search workspace" /><kbd>⌘K</kbd></form>
       <div className="nav-caption">WORKSPACE</div>
       <nav className="side-nav">{NAV_ITEMS.map((item) => { const Icon = item.icon; return <button key={item.id} className={`nav-item ${page === item.id ? "active" : ""}`} onClick={() => choosePage(item.id)}><Icon size={17} strokeWidth={1.9} /><span>{item.label}</span>{page === item.id && <i />}</button>; })}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-help"><div><Activity size={16} /></div><span><strong>Data-connected</strong><small>API powered dashboard</small></span><i className={health.error ? "red" : health.loading ? "yellow" : ""} /></div><div className="sidebar-foot">StockPulse Lite <span>·</span> v1.0</div></div>
+      <div className="sidebar-bottom"><div className="sidebar-status"><i className={health.error ? "offline" : health.loading ? "checking" : ""} />{health.error ? "Connection unavailable" : health.loading ? "Connecting · API v1.0" : "Connected · API v1.0"}</div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{active?.label}</strong></div><div className="topbar-right"><span className="api-indicator"><i className={health.error ? "red" : health.loading ? "yellow" : ""} />{health.loading ? "Connecting" : health.error ? "API offline" : "API connected"}</span><span className="avatar">SP</span></div></header>
+      <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{active?.label}</strong></div><form className="workspace-search" onSubmit={submitWorkspaceSearch}><Search size={15} /><input value={workspaceSearch} onChange={(event) => setWorkspaceSearch(event.target.value)} placeholder="Search or ask AI…" aria-label="Search or ask AI" /><kbd>⌘K</kbd></form><div className="topbar-right"><span className="api-indicator"><i className={health.error ? "offline" : health.loading ? "checking" : ""} />{health.loading ? "Connecting" : health.error ? "API Offline" : "API Online"}</span><span className="avatar">SP</span></div></header>
       <div className="content-area">
-        {filterPages.includes(page) && <FilterBar filters={filters} setFilters={setFilters} countries={countries} countriesLoading={countriesLoading} />}
-        {page === "overview" && <Overview key={`overview-${query}-${refreshTick}`} query={query} />}
-        {page === "explore" && <Explore key={`explore-${query}-${refreshTick}`} query={query} />}
+        {filterPages.includes(page) && <FilterBar filters={filters} setFilters={setFilters} countries={countries} countriesLoading={countriesLoading} onExport={exportCsv} exportLoading={exportLoading} exportError={exportError} showExport={page === "overview"} />}
+        {page === "overview" && <Overview key={`overview-${query}-${refreshTick}`} query={query} setFilters={setFilters} onAskAI={() => choosePage("assistant")} />}
+        {page === "explore" && <Explore key={`explore-${query}-${refreshTick}`} query={query} initialSearch={catalogSearch} />}
         {page === "eda" && <Eda key={`eda-${query}-${refreshTick}`} query={query} />}
         {page === "predictions" && <Predictions />}
-        {page === "assistant" && <Assistant />}
+        {page === "assistant" && <Assistant initialQuestion={assistantQuestion} />}
         {page === "about" && <About key={`about-${healthTick}`} />}
         <footer className="app-footer"><span>StockPulse Lite</span><span>Historical sales analytics · Treat estimates as decision support</span></footer>
       </div>

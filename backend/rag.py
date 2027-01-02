@@ -21,6 +21,20 @@ except ImportError as exc:
     ) from exc
 
 
+_QUERY_EXPANSIONS = (
+    (("aov", "average order value"), "average order value distinct invoice"),
+    (("repeat customer", "returning customer", "repeat purchase"), "identified customers multiple invoices"),
+    (("slow-moving", "slow moving", "slow mover"), "low-performing historical revenue inventory turnover"),
+    (("profit", "profitable", "margin"), "cost contribution margin"),
+    (("busy season", "peak season", "seasonality"), "seasonal demand holidays"),
+    (("units sold", "unit sales"), "positive quantity"),
+)
+_STOP_WORDS = {
+    "what", "how", "why", "the", "and", "for", "are", "can", "you",
+    "does", "with", "from", "this", "that", "into", "about", "tell",
+}
+
+
 class LocalTextEmbeddings(Embeddings):
     """Deterministic local word n-gram embeddings; no hosted model or API key."""
 
@@ -107,21 +121,33 @@ def load_or_build_index(
 
 def retrieve_answer(store, question: str, limit: int = 3) -> dict:
     """Return an answer assembled only from retrieved source excerpts."""
-    results = store.similarity_search(question, k=max(limit * 4, limit))
+    question_lower = question.casefold()
+    expansions = [
+        expansion
+        for phrases, expansion in _QUERY_EXPANSIONS
+        if any(phrase in question_lower for phrase in phrases)
+    ]
+    retrieval_query = " ".join((question, *expansions))
+    results = store.similarity_search(retrieval_query, k=max(limit * 4, limit))
     if not results:
         return {
             "answer": "I couldn't find supporting material in the local knowledge base.",
             "sources": [],
         }
 
-    question_lower = question.casefold()
     preferred_source = None
     if any(term in question_lower for term in ("aov", "average order value", "repeat purchase rate", "revenue concentration")):
         preferred_source = "Retail Kpis"
     elif any(term in question_lower for term in ("slow-moving", "slow moving", "inventory", "stock")):
         preferred_source = (
             "Inventory Management"
-            if any(term in question_lower for term in ("how to", "manage", "handle", "season"))
+            if any(
+                term in question_lower
+                for term in (
+                    "how to", "manage", "handle", "season", "recommend",
+                    "what should", "what do", "steps", "process",
+                )
+            )
             else "Retail Kpis"
         )
     elif any(term in question_lower for term in ("column", "field", "dataset", "cleaning")):
@@ -138,35 +164,42 @@ def retrieve_answer(store, question: str, limit: int = 3) -> dict:
 
     terms = {
         term
-        for term in re.findall(r"[a-z0-9]+", question.casefold())
-        if len(term) > 2 and term not in {"what", "how", "why", "the", "and", "for", "are", "can", "you"}
+        for term in re.findall(r"[a-z0-9]+", retrieval_query.casefold())
+        if len(term) > 2 and term not in _STOP_WORDS
     }
-    if terms:
-        content_terms = [
-            set(re.findall(r"[a-z0-9]+", document.page_content.casefold()))
-            for document in results
-        ]
-        ranked = sorted(
-            enumerate(results),
-            key=lambda item: (
-                -len(terms.intersection(content_terms[item[0]])),
-                item[0],
-            ),
-        )
-        best_score = len(terms.intersection(content_terms[ranked[0][0]]))
-        matched = [
-            (document, len(terms.intersection(content_terms[index])))
-            for index, document in ranked
-            if len(terms.intersection(content_terms[index])) > 0
-        ]
-        if matched:
-            results = [
-                document
-                for document, score in matched
-                if score >= max(1, best_score - 1)
-            ][:limit]
-        else:
-            results = results[:1]
+    if not terms:
+        return {
+            "answer": "I couldn't find supporting material in the local knowledge base.",
+            "sources": [],
+        }
+
+    content_terms = [
+        set(re.findall(r"[a-z0-9]+", document.page_content.casefold()))
+        for document in results
+    ]
+    ranked = sorted(
+        enumerate(results),
+        key=lambda item: (
+            -len(terms.intersection(content_terms[item[0]])),
+            item[0],
+        ),
+    )
+    best_score = len(terms.intersection(content_terms[ranked[0][0]]))
+    matched = [
+        (document, len(terms.intersection(content_terms[index])))
+        for index, document in ranked
+        if len(terms.intersection(content_terms[index])) > 0
+    ]
+    if not matched:
+        return {
+            "answer": "I couldn't find supporting material in the local knowledge base.",
+            "sources": [],
+        }
+    results = [
+        document
+        for document, score in matched
+        if score >= max(1, best_score - 1)
+    ][:limit]
 
     sources = []
     excerpts = []

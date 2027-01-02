@@ -197,7 +197,7 @@ def get_trends(
     grouped = (
         frame.assign(month=frame["InvoiceDate"].dt.to_period("M"))
         .groupby("month", as_index=False)
-        .agg(revenue=("Revenue", "sum"), orders=("Invoice", "nunique"))
+        .agg(revenue=("Revenue", "sum"), orders=("Invoice", "nunique"), units_sold=("Quantity", "sum"))
         .sort_values("month")
     )
     grouped["month"] = grouped["month"].astype(str)
