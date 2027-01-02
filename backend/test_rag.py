@@ -48,6 +48,37 @@ class RetrieveAnswerTests(unittest.TestCase):
         self.assertIsNone(store.query)
         self.assertEqual(answer["sources"], [])
 
+    def test_returns_the_matching_definition_not_a_truncated_markdown_chunk(self):
+        document = Document(
+            page_content=(
+                "# Retail KPI definitions\n\n"
+                "## Average order value (AOV)\n\n"
+                "`AOV = total sales revenue / number of distinct invoices` "
+                "for the same selected period and filters.\n\n"
+                "## Repeat purchase rate\n\n"
+                "`Repeat purchase rate = identified customers with more than "
+                "one distinct invoice / all identified customers with at least "
+                "one invoice`. A customer without a `Customer ID` cannot be "
+                "linked across invoices and is excluded from both parts of "
+                "this calculation.\n\n"
+                "The percentage is not representative of unknown customers "
+                "unless missing IDs are assumed to behave like identified ones."
+            ),
+            metadata={"source": "Retail Kpis"},
+        )
+        store = FakeStore([document])
+
+        answer = retrieve_answer(store, "What is the repeat purchase rate?")
+
+        self.assertIn("Repeat purchase rate =", answer["answer"])
+        self.assertIn("identified customers", answer["answer"])
+        self.assertIn("not representative of unknown customers", answer["answer"])
+        self.assertNotIn("Average order value", answer["answer"])
+        self.assertNotIn("`", answer["answer"])
+        self.assertTrue(answer["answer"].endswith("behave like identified ones."))
+        self.assertEqual(answer["sources"][0]["title"], "Retail Kpis")
+        self.assertEqual(answer["sources"][0]["snippet"], answer["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

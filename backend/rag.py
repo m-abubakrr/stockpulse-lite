@@ -25,14 +25,53 @@ _QUERY_EXPANSIONS = (
     (("aov", "average order value"), "average order value distinct invoice"),
     (("repeat customer", "returning customer", "repeat purchase"), "identified customers multiple invoices"),
     (("slow-moving", "slow moving", "slow mover"), "low-performing historical revenue inventory turnover"),
-    (("profit", "profitable", "margin"), "cost contribution margin"),
+    (("profit", "profitable", "margin"), "cost contribution margin no cost data"),
+    (("units sold", "unit sales", "quantity sold"), "positive quantity retained sales lines"),
     (("busy season", "peak season", "seasonality"), "seasonal demand holidays"),
-    (("units sold", "unit sales"), "positive quantity"),
 )
 _STOP_WORDS = {
     "what", "how", "why", "the", "and", "for", "are", "can", "you",
     "does", "with", "from", "this", "that", "into", "about", "tell",
 }
+
+
+def _clean_excerpt(text: str) -> str:
+    text = re.sub(r"^#{1,6}\s*", "", text.strip())
+    text = text.replace("`", "").replace("**", "").replace("__", "")
+    return " ".join(text.split())
+
+
+def _relevant_excerpt(content: str, terms: set[str]) -> str:
+    heading = ""
+    paragraphs = []
+    sections = []
+    for paragraph in (part.strip() for part in content.split("\n\n") if part.strip()):
+        if re.match(r"^#{1,6}\s+", paragraph):
+            if heading or paragraphs:
+                sections.append((heading, paragraphs))
+            heading = _clean_excerpt(paragraph)
+            paragraphs = []
+        else:
+            cleaned = _clean_excerpt(paragraph)
+            if cleaned:
+                paragraphs.append(cleaned)
+    if heading or paragraphs:
+        sections.append((heading, paragraphs))
+
+    candidates = []
+    for section_heading, section_paragraphs in sections:
+        section_text = " ".join((section_heading, *section_paragraphs))
+        section_terms = set(re.findall(r"[a-z0-9]+", section_text.casefold()))
+        score = len(terms.intersection(section_terms))
+        if score and section_paragraphs:
+            candidates.append((score, section_heading, section_paragraphs))
+    if not candidates:
+        return ""
+    _, heading, paragraphs = max(candidates, key=lambda candidate: candidate[0])
+    excerpt = " ".join(paragraphs)
+    if heading and not excerpt.casefold().startswith(heading.casefold()):
+        return f"{heading}: {excerpt}"
+    return excerpt
 
 
 class LocalTextEmbeddings(Embeddings):
@@ -162,7 +201,7 @@ def retrieve_answer(store, question: str, limit: int = 3) -> dict:
         )
     elif any(term in question_lower for term in ("column", "field", "dataset", "cleaning")):
         preferred_source = "Data Dictionary"
-    elif any(term in question_lower for term in ("pricing", "price", "margin")):
+    elif any(term in question_lower for term in ("pricing", "price", "margin", "profit")):
         preferred_source = "Pricing Guide"
     if preferred_source:
         preferred_documents = [
@@ -215,13 +254,15 @@ def retrieve_answer(store, question: str, limit: int = 3) -> dict:
     excerpts = []
     seen = set()
     for document in results:
-        snippet = " ".join(document.page_content.split())
+        snippet = _relevant_excerpt(document.page_content, terms)
+        if not snippet:
+            continue
         title = document.metadata.get("source", "Knowledge base")
         if title in seen:
             continue
         seen.add(title)
-        sources.append({"title": title, "snippet": snippet[:360]})
-        excerpts.append(f"{title}: {snippet[:600]}")
+        sources.append({"title": title, "snippet": snippet})
+        excerpts.append(snippet)
     return {
         "answer": "\n\n".join(excerpts),
         "sources": sources,

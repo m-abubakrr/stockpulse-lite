@@ -125,7 +125,7 @@ function Panel({ title, subtitle, action, children, className = "" }) {
 function MetricCard({ title, value, caption, badge, sparkline }) {
   return (
     <div className="metric-card">
-      <div className="metric-top"><span>{title}</span><span className="metric-badge">{badge}</span></div>
+      <div className="metric-top"><span>{title}</span><span className="metric-badge" title="Change vs previous month">{badge}</span></div>
       <strong className="metric-value">{value}</strong>
       <span className="metric-caption">{caption}</span>
       <svg className="metric-sparkline" viewBox="0 0 96 30" aria-hidden="true">
@@ -234,11 +234,20 @@ function Overview({ query, setFilters, onAskAI }) {
   const products = useResource(`/api/products?${query ? `${query}&` : ""}limit=6&sort_by=Revenue&order=desc`);
   const reload = () => window.dispatchEvent(new Event("stockpulse-refresh"));
   const monthlyTrends = trends.data?.trends || [];
+  const monthlyChange = (selectValue) => {
+    if (monthlyTrends.length < 2) return "—";
+    const previous = Number(selectValue(monthlyTrends[monthlyTrends.length - 2]));
+    const current = Number(selectValue(monthlyTrends[monthlyTrends.length - 1]));
+    if (!Number.isFinite(previous) || !Number.isFinite(current) || previous === 0) return "—";
+    const change = ((current - previous) / Math.abs(previous)) * 100;
+    return `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
+  };
+  const monthlyAov = (item) => item.orders ? item.revenue / item.orders : 0;
   const metrics = [
-    { title: "Total revenue", value: fmtCurrency(kpis.data?.total_revenue), caption: "Recorded sales in selected period", badge: "Revenue", sparkline: sparklinePath(monthlyTrends.map((item) => item.revenue)) },
-    { title: "Orders", value: fmtNumber(kpis.data?.total_orders), caption: "Distinct invoices", badge: "Invoices", sparkline: sparklinePath(monthlyTrends.map((item) => item.orders)) },
-    { title: "Units sold", value: fmtNumber(kpis.data?.units_sold), caption: "Total quantity purchased", badge: "Units", sparkline: sparklinePath(monthlyTrends.map((item) => item.units_sold)) },
-    { title: "Average order value", value: fmtCurrency(kpis.data?.aov, 2), caption: `${fmtNumber(kpis.data?.active_customers)} active customers`, badge: "Per order", sparkline: sparklinePath(monthlyTrends.map((item) => item.orders ? item.revenue / item.orders : 0)) },
+    { title: "Total revenue", value: fmtCurrency(kpis.data?.total_revenue), caption: "Recorded sales in selected period", badge: monthlyChange((item) => item.revenue), sparkline: sparklinePath(monthlyTrends.map((item) => item.revenue)) },
+    { title: "Orders", value: fmtNumber(kpis.data?.total_orders), caption: "Distinct invoices", badge: monthlyChange((item) => item.orders), sparkline: sparklinePath(monthlyTrends.map((item) => item.orders)) },
+    { title: "Units sold", value: fmtNumber(kpis.data?.units_sold), caption: "Total quantity purchased", badge: monthlyChange((item) => item.units_sold), sparkline: sparklinePath(monthlyTrends.map((item) => item.units_sold)) },
+    { title: "Average order value", value: fmtCurrency(kpis.data?.aov, 2), caption: `${fmtNumber(kpis.data?.active_customers)} active customers`, badge: monthlyChange(monthlyAov), sparkline: sparklinePath(monthlyTrends.map(monthlyAov)) },
   ];
   const [marketMetric, setMarketMetric] = useState("revenue");
   const marketCountries = [...(countryData.data?.countries || [])].sort((a, b) => b[marketMetric] - a[marketMetric]).slice(0, 5);
@@ -477,7 +486,14 @@ function Assistant({ initialQuestion = "" }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { if (initialQuestion) setQuestion(initialQuestion); }, [initialQuestion]);
-  const prompts = ["Which products generated the most revenue?", "How are monthly sales trending?", "What is the repeat purchase rate?"];
+  const prompts = [
+    "Which products generated the most revenue?",
+    "How are monthly sales trending?",
+    "What is the repeat purchase rate?",
+    "How many units were sold?",
+    "Which country generated the most revenue?",
+    "What is the difference between revenue and profit?",
+  ];
   const send = async (value = question) => {
     const text = value.trim();
     if (!text || sending) return;

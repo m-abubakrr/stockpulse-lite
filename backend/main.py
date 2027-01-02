@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import threading
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -148,8 +149,35 @@ def _filter_args(
 def product_table(frame: pd.DataFrame) -> pd.DataFrame:
     if frame.empty:
         return pd.DataFrame(columns=["StockCode", "Description", "Revenue", "Quantity", "Orders"])
+
+    excluded_codes = {
+        "M", "DOT", "POSTAGE", "AMAZONFEE", "BANK CHARGES",
+        "CRUK", "D", "ADJUST", "ADJUST2", "S",
+    }
+    excluded_code_values = {
+        value
+        for value in frame["StockCode"].dropna().unique().tolist()
+        if str(value).strip().upper() in excluded_codes
+    }
+    excluded_description_values = {
+        value
+        for value in frame["Description"].dropna().unique().tolist()
+        if re.search(
+            r"\b(?:manual|postage|amazon fee|bank charge|adjustment|carriage)\b",
+            str(value).strip(),
+            flags=re.IGNORECASE,
+        )
+    }
+    merchandise_mask = (
+        ~frame["StockCode"].isin(excluded_code_values)
+        & ~frame["Description"].isin(excluded_description_values)
+    )
+    merchandise = frame.loc[merchandise_mask]
+    if merchandise.empty:
+        return pd.DataFrame(columns=["StockCode", "Description", "Revenue", "Quantity", "Orders"])
+
     return (
-        frame.groupby("StockCode", as_index=False, dropna=False, observed=True)
+        merchandise.groupby("StockCode", as_index=False, dropna=False, observed=True)
         .agg(
             Description=("Description", "first"),
             Revenue=("Revenue", "sum"),
@@ -364,6 +392,12 @@ class ChatRequest(BaseModel):
 
 def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any]]:
     q = question.casefold()
+    if frame.empty:
+        return {
+            "answer": "No sales records match the current dataset selection.",
+            "sources": [],
+        }
+
     asks_for_definition = any(
         phrase in q for phrase in ("what is", "what are", "define", "definition", "meaning", "how to")
     )
@@ -393,7 +427,49 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
     ):
         return None
     products = product_table(frame)
-    if any(term in q for term in ("top product", "most revenue", "most money", "highest revenue", "best-selling", "best selling")):
+
+    if any(term in q for term in ("how many rows", "number of rows", "how many transactions", "how many records", "line items")):
+        return {
+            "answer": f"The cleaned dataset selection contains {len(frame):,} retained sales-line records.",
+            "sources": [],
+        }
+    if not asks_about_countries and any(
+        term in q
+        for term in ("units sold", "how many units", "quantity sold", "total units")
+    ):
+        positive_quantity = frame["Quantity"].clip(lower=0).sum()
+        return {
+            "answer": f"{int(positive_quantity):,} positive units were sold in the retained rows of the selected dataset.",
+            "sources": [],
+        }
+    if not asks_about_countries and any(
+        term in q
+        for term in ("active customer", "active customers", "customer count", "how many customers")
+    ):
+        identified = int(frame["Customer ID"].nunique())
+        return {
+            "answer": f"There are {identified:,} distinct identified customers in the selected dataset. Sales rows with a missing Customer ID are excluded.",
+            "sources": [],
+        }
+    if any(term in q for term in ("best-selling", "best selling", "top product", "top 5 products")) and any(
+        term in q for term in ("unit", "quantity", "sold")
+    ):
+        ranked = products.nlargest(5, "Quantity")
+        summary = "; ".join(
+            f"{row.Description} ({row.StockCode}): {int(row.Quantity):,} units"
+            for row in ranked.itertuples(index=False)
+        )
+        return {
+            "answer": "Top products by quantity sold in the selected dataset: " + summary,
+            "sources": [],
+        }
+    if not asks_about_countries and (
+        any(term in q for term in (
+            "top product", "most revenue", "most money", "highest revenue",
+            "best-selling", "best selling", "revenue leader", "generated the most",
+        ))
+        or ("product" in q and "revenue" in q)
+    ):
         ranked = products.nlargest(5, "Revenue")
         summary = "; ".join(
             f"{row.Description} ({row.StockCode}): {row.Revenue:,.2f}"
