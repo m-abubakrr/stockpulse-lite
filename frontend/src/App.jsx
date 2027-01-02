@@ -478,7 +478,14 @@ function Assistant({ initialQuestion = "" }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { if (initialQuestion) setQuestion(initialQuestion); }, [initialQuestion]);
-  const prompts = ["Which products generated the most revenue?", "How are monthly sales trending?", "What is the repeat purchase rate?"];
+  const prompts = [
+    "Which products generated the most revenue?",
+    "How are monthly sales trending?",
+    "What is the repeat purchase rate?",
+    "How many units were sold?",
+    "Which country generated the most revenue?",
+    "What is the difference between revenue and profit?",
+  ];
   const send = async (value = question) => {
     const text = value.trim();
     if (!text || sending) return;

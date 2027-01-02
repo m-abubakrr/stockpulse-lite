@@ -377,6 +377,12 @@ class ChatRequest(BaseModel):
 
 def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any]]:
     q = question.casefold()
+    if frame.empty:
+        return {
+            "answer": "No sales records match the current dataset selection.",
+            "sources": [],
+        }
+
     asks_for_definition = any(
         phrase in q for phrase in ("what is", "what are", "define", "definition", "meaning", "how to")
     )
@@ -394,6 +400,44 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
     ):
         return None
     products = product_table(frame)
+
+    if any(term in q for term in ("how many rows", "number of rows", "how many transactions", "how many records", "line items")):
+        return {
+            "answer": f"The cleaned dataset selection contains {len(frame):,} retained sales-line records.",
+            "sources": [],
+        }
+    if any(term in q for term in ("units sold", "how many units", "quantity sold", "total units")):
+        positive_quantity = frame["Quantity"].clip(lower=0).sum()
+        return {
+            "answer": f"{int(positive_quantity):,} positive units were sold in the retained rows of the selected dataset.",
+            "sources": [],
+        }
+    if any(term in q for term in ("active customer", "active customers", "customer count", "how many customers")):
+        identified = int(frame["Customer ID"].nunique())
+        return {
+            "answer": f"There are {identified:,} distinct identified customers in the selected dataset. Sales rows with a missing Customer ID are excluded.",
+            "sources": [],
+        }
+    if any(term in q for term in ("best-selling", "best selling", "top product", "top 5 products")) and any(
+        term in q for term in ("unit", "quantity", "sold")
+    ):
+        ranked = products.nlargest(5, "Quantity")
+        summary = "; ".join(
+            f"{row.Description} ({row.StockCode}): {int(row.Quantity):,} units"
+            for row in ranked.itertuples(index=False)
+        )
+        return {
+            "answer": "Top products by quantity sold in the selected dataset: " + summary,
+            "sources": [],
+        }
+    if "country" in q or "countries" in q:
+        ranked = frame.groupby("Country", observed=True)["Revenue"].sum().sort_values(ascending=False).head(5)
+        if ranked.empty:
+            return {"answer": "No country sales match the selected dataset.", "sources": []}
+        return {
+            "answer": "Countries by revenue: " + "; ".join(f"{name}: {value:,.2f}" for name, value in ranked.items()),
+            "sources": [],
+        }
     if any(term in q for term in (
         "top product", "most revenue", "most money", "highest revenue",
         "best-selling", "best selling", "revenue leader", "generated the most",
@@ -412,12 +456,6 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
         )
         return {
             "answer": "Lowest-revenue products in the selected dataset: " + summary + ". Low sales do not establish stock-on-hand or inventory turnover.",
-            "sources": [],
-        }
-    if "country" in q or "countries" in q:
-        ranked = frame.groupby("Country", observed=True)["Revenue"].sum().nlargest(5)
-        return {
-            "answer": "Countries by revenue: " + "; ".join(f"{name}: {value:,.2f}" for name, value in ranked.items()),
             "sources": [],
         }
     if any(term in q for term in ("repeat", "returning customer", "one-time", "one time")):

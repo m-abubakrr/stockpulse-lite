@@ -25,9 +25,9 @@ _QUERY_EXPANSIONS = (
     (("aov", "average order value"), "average order value distinct invoice"),
     (("repeat customer", "returning customer", "repeat purchase"), "identified customers multiple invoices"),
     (("slow-moving", "slow moving", "slow mover"), "low-performing historical revenue inventory turnover"),
-    (("profit", "profitable", "margin"), "cost contribution margin"),
+    (("profit", "profitable", "margin"), "cost contribution margin no cost data"),
+    (("units sold", "unit sales", "quantity sold"), "positive quantity retained sales lines"),
     (("busy season", "peak season", "seasonality"), "seasonal demand holidays"),
-    (("units sold", "unit sales"), "positive quantity"),
 )
 _STOP_WORDS = {
     "what", "how", "why", "the", "and", "for", "are", "can", "you",
@@ -191,7 +191,7 @@ def retrieve_answer(store, question: str, limit: int = 3) -> dict:
         )
     elif any(term in question_lower for term in ("column", "field", "dataset", "cleaning")):
         preferred_source = "Data Dictionary"
-    elif any(term in question_lower for term in ("pricing", "price", "margin")):
+    elif any(term in question_lower for term in ("pricing", "price", "margin", "profit")):
         preferred_source = "Pricing Guide"
     if preferred_source:
         preferred_documents = [

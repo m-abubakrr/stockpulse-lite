@@ -36,3 +36,22 @@ def test_top_product_chat_returns_merchandise_only():
     assert "REGENCY CAKESTAND 3 TIER" in answer["answer"]
     assert "Manual" not in answer["answer"]
     assert "DOTCOM POSTAGE" not in answer["answer"]
+
+
+def test_units_sold_answer_uses_cleaned_quantity():
+    answer = dataset_answer(_frame(), "How many units were sold?")
+
+    assert "17" in answer["answer"]
+    assert "selected dataset" in answer["answer"]
+
+
+def test_country_answer_is_calculated_from_live_data():
+    answer = dataset_answer(_frame(), "Which country has the most revenue?")
+
+    assert "United Kingdom" in answer["answer"]
+
+
+def test_definition_question_uses_knowledge_base_route():
+    answer = dataset_answer(_frame(), "What is profit?")
+
+    assert answer is None
