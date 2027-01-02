@@ -91,13 +91,17 @@ def load_or_build_index(
         (index_dir / "index.faiss").exists()
         and (index_dir / "index.pkl").exists()
         and manifest_path.exists()
-        and json.loads(manifest_path.read_text(encoding="utf-8")).get("sources_sha256") == signature
     ):
-        return FAISS.load_local(
-            str(index_dir),
-            embeddings,
-            allow_dangerous_deserialization=True,
-        )
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest.get("sources_sha256") == signature:
+                return FAISS.load_local(
+                    str(index_dir),
+                    embeddings,
+                    allow_dangerous_deserialization=True,
+                )
+        except (json.JSONDecodeError, OSError):
+            pass
 
     documents = []
     for path in files:
@@ -121,6 +125,12 @@ def load_or_build_index(
 
 def retrieve_answer(store, question: str, limit: int = 3) -> dict:
     """Return an answer assembled only from retrieved source excerpts."""
+    question = question.strip()
+    if not question or limit < 1:
+        return {
+            "answer": "I couldn't find supporting material in the local knowledge base.",
+            "sources": [],
+        }
     question_lower = question.casefold()
     expansions = [
         expansion

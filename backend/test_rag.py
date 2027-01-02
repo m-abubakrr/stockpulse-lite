@@ -40,6 +40,14 @@ class RetrieveAnswerTests(unittest.TestCase):
         self.assertEqual(answer["sources"], [])
         self.assertIn("couldn't find supporting material", answer["answer"])
 
+    def test_blank_question_does_not_query_store(self):
+        store = FakeStore([])
+
+        answer = retrieve_answer(store, "   ")
+
+        self.assertIsNone(store.query)
+        self.assertEqual(answer["sources"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 if __package__:
     from .rag import load_or_build_index, retrieve_answer
@@ -31,7 +31,7 @@ MODEL_PATH = BACKEND_DIR / "models" / "revenue_model.pkl"
 METRICS_PATH = BACKEND_DIR / "models" / "metrics.json"
 KNOWLEDGE_DIR = ROOT_DIR / "knowledge_base"
 INDEX_DIR = BACKEND_DIR / "faiss_index"
-DATA_REQUEST_SLOTS = threading.BoundedSemaphore(2)
+DATA_REQUEST_SLOTS = threading.BoundedSemaphore(1)
 
 
 def load_runtime() -> dict[str, Any]:
@@ -120,21 +120,21 @@ def filtered_data(
 ) -> pd.DataFrame:
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
-    result = frame
+    mask = pd.Series(True, index=frame.index)
     if start_date:
-        result = result[result["InvoiceDate"] >= pd.Timestamp(start_date)]
+        mask &= frame["InvoiceDate"] >= pd.Timestamp(start_date)
     if end_date:
-        result = result[result["InvoiceDate"] < pd.Timestamp(end_date + timedelta(days=1))]
+        mask &= frame["InvoiceDate"] < pd.Timestamp(end_date + timedelta(days=1))
     if country:
         country_lookup = {
             str(value).casefold(): value
-            for value in result["Country"].dropna().unique().tolist()
+            for value in frame["Country"].dropna().unique().tolist()
         }
         category = country_lookup.get(country.casefold())
         if category is None:
-            return result.iloc[0:0]
-        result = result[result["Country"] == category]
-    return result
+            return frame.iloc[0:0]
+        mask &= frame["Country"] == category
+    return frame.loc[mask]
 
 
 def _filter_args(
@@ -213,6 +213,8 @@ def _products_response(
     offset: int,
 ) -> dict[str, Any]:
     products = product_table(frame)
+    low = products.sort_values(["Revenue", "Quantity"], ascending=True).head(10)
+    top = products.sort_values(["Revenue", "Quantity"], ascending=False).head(10)
     if search:
         descriptions = products["Description"].astype("string[python]")
         stock_codes = products["StockCode"].astype("string[python]")
@@ -221,8 +223,6 @@ def _products_response(
             | stock_codes.str.contains(search, case=False, na=False, regex=False)
         )
         products = products.loc[mask]
-    low = product_table(frame).sort_values(["Revenue", "Quantity"], ascending=True).head(10)
-    top = product_table(frame).sort_values(["Revenue", "Quantity"], ascending=False).head(10)
     ascending = order.casefold() == "asc"
     products = products.sort_values(sort_by, ascending=ascending, kind="stable")
     return {
@@ -324,9 +324,9 @@ def get_customers(
 
 
 class PredictionRequest(BaseModel):
-    prev_month_revenue: float = Field(ge=0)
-    prev_2_month_revenue: float = Field(ge=0)
-    prev_month_quantity: float = Field(ge=0)
+    prev_month_revenue: float = Field(ge=0, allow_inf_nan=False)
+    prev_2_month_revenue: float = Field(ge=0, allow_inf_nan=False)
+    prev_month_quantity: float = Field(ge=0, allow_inf_nan=False)
     month_number: int = Field(ge=1, le=12)
 
 
@@ -352,6 +352,14 @@ def predict(request: PredictionRequest, http_request: Request):
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("question must not be blank")
+        return value
 
 
 def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any]]:
@@ -411,9 +419,13 @@ def dataset_answer(frame: pd.DataFrame, question: str) -> Optional[dict[str, Any
             )["Invoice"].nunique()
             repeat_counts = customer_orders.gt(1).groupby(level="Country").sum()
             customer_counts = customer_orders.groupby(level="Country").size()
+            country_names = frame["Country"].dropna().unique().tolist()
+            repeat_counts = repeat_counts.reindex(country_names, fill_value=0)
+            customer_counts = customer_counts.reindex(country_names, fill_value=0)
             if any(term in q for term in ("rate", "percentage", "percent")):
                 ranked = (
                     (repeat_counts / customer_counts)
+                    .where(customer_counts.gt(0), 0.0)
                     .sort_values(ascending=False)
                     .head(5)
                 )

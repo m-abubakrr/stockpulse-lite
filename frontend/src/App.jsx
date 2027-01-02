@@ -10,7 +10,11 @@ import {
   Tooltip, XAxis, YAxis, BarChart, Bar,
 } from "recharts";
 
-const API_URL = (import.meta.env.VITE_API_URL || "https://stockpulse-lite-api.onrender.com").replace(/\/$/, "");
+const defaultApiUrl = typeof window !== "undefined"
+  && ["localhost", "127.0.0.1"].includes(window.location.hostname)
+  ? "http://localhost:8000"
+  : "https://stockpulse-lite-api.onrender.com";
+const API_URL = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/$/, "");
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "explore", label: "Explore Data & Products", icon: Compass },
@@ -300,8 +304,12 @@ function Explore({ query, initialSearch = "" }) {
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = url; link.download = "stockpulse_products.csv"; link.click();
-      URL.revokeObjectURL(url);
+      link.href = url;
+      link.download = "stockpulse_products.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) { setExportError(error.message); }
     finally { setExportLoading(false); }
   };
@@ -552,8 +560,10 @@ function App() {
       const link = document.createElement("a");
       link.href = url;
       link.download = "stockpulse_products.csv";
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
       setExportError(error.message);
     } finally {

@@ -79,6 +79,33 @@ class DatasetAnswerTests(unittest.TestCase):
 
         self.assertIsNone(answer)
 
+    def test_repeat_rate_includes_countries_without_identified_customers(self):
+        frame = sales_frame()
+        frame = pd.concat(
+            [
+                frame,
+                pd.DataFrame(
+                    [{
+                        "Invoice": "4",
+                        "StockCode": "C",
+                        "Description": "Item C",
+                        "Quantity": 1,
+                        "Country": "Gamma",
+                        "Customer ID": None,
+                        "Revenue": 5.0,
+                    }]
+                ),
+            ],
+            ignore_index=True,
+        )
+
+        answer = dataset_answer(
+            frame,
+            "What is the repeat purchase rate by country?",
+        )
+
+        self.assertIn("Gamma: 0.0%", answer["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

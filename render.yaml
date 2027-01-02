@@ -9,3 +9,11 @@ services:
     envVars:
       - key: FRONTEND_URL
         value: https://stockpulse-lite-dash.onrender.com
+  - type: web
+    name: stockpulse-lite-dash
+    runtime: static
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: ./frontend/dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://stockpulse-lite-api.onrender.com

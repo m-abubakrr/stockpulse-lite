@@ -17,7 +17,7 @@ StockPulse Lite is a small-business sales intelligence dashboard built around th
 - `notebooks/02_ml_model.ipynb`: aggregates product-month sales, builds calendar-month lag features, uses a chronological 80/20 split, compares a naive baseline with linear regression, and writes model artifacts.
 - `backend/prepare_data.py`: converts the cleaned CSV to category-encoded, Zstandard-compressed Parquet for low-memory API loading.
 - `backend/data/cleaned_retail.parquet`: deployable dataset artifact; kept in Git and loaded directly by FastAPI.
-- `backend/main.py`: FastAPI analytics, prediction, and chat endpoints; it keeps Parquet dictionary columns Arrow-backed and caps simultaneous data-heavy requests at two to bound RAM.
+- `backend/main.py`: FastAPI analytics, prediction, and chat endpoints; it keeps Parquet dictionary columns Arrow-backed, applies date/country filters in one pass, and allows one data-heavy request at a time to bound RAM.
 - `backend/rag.py`: local LangChain-compatible embeddings and FAISS document retrieval; knowledge answers quote retrieved source excerpts rather than inventing unsupported facts. This is extractive retrieval, not a generative LLM: it has no chat prompt to tune and is not trained when the retrieval behavior changes.
 - `knowledge_base/`: data dictionary, KPI definitions, inventory guidance, and pricing guidance.
 - `frontend/`: React/Vite dashboard with Recharts and Tailwind.
@@ -65,6 +65,8 @@ npm run dev
 ```
 
 The app reads `VITE_API_URL` at build time and defaults to `http://localhost:8000`. Copy `.env.example` to `.env` and adjust the API URL if needed. Vite uses the default local development port 5173.
+
+The Render blueprint defines both the API and the static dashboard. Sync `render.yaml` in Render to create or update both services; the dashboard build receives the API URL automatically.
 
 ## Docker
 
